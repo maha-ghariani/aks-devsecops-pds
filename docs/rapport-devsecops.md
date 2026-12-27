@@ -26,21 +26,23 @@ Les scans sont **non bloquants** : ils affichent les constats sans faire échoue
 
 Le premier scan a relevé **15 constats** (3 High, 5 Medium, 7 Low). Après les durcissements compatibles du Deployment, le scan suivant en a relevé **8** (1 High, 4 Medium, 3 Low, aucun Critical).
 
-Le Deployment utilise l’image frontend épinglée à son digest, `seccompProfile: RuntimeDefault`, désactive l’escalade de privilèges et supprime toutes les capacités sauf `NET_BIND_SERVICE`, nécessaire au port 80.
+Le scan GitHub Actions du 27 décembre 2026 a relevé **4 constats** dans `app-deployment.yaml` : 3 Low (UID/GID inférieurs à 10000 et namespace `default`) et 1 Medium (registre Docker Hub non classé comme registre de confiance par la règle Trivy). Les autres fichiers de configuration scannés n’ont pas de constat.
 
-Les constats restants portent notamment sur l’exécution non-root, le système de fichiers racine en lecture seule, l’UID/GID, le port 80, le namespace `default` et le registre de l’image. Plusieurs règles peuvent concerner le même paramètre.
+Les corrections ont été préparées localement : UID/GID 10001, namespace `pds` pour le Deployment, le Service et la route HTTP, et référence à l’ACR existant. Le Gateway autorise les routes des namespaces. Le scan Trivy local du Deployment rapporte **0 misconfiguration** et `kubectl apply --dry-run=client` accepte les quatre ressources. Ces changements ne sont pas encore poussés au dépôt.
+
+**Exécution GitHub Actions :** [scan de configuration, secrets et image de `aks-tools`](https://github.com/maha-ghariani/aks-tools/actions/runs/52164806470)
 
 ### 3.2 Vulnérabilités de l’image frontend
 
-Le scan porte sur le digest déployé :
+Le scan initial de l’image `v1` a relevé 19 constats : 9 High, 7 Medium, 3 Low et aucun Critical. Ils concernaient surtout BusyBox et zlib.
 
-`mahaghariani/frontend@sha256:cb30973f5025dcd20dcb4f7088278b4d7bd7d079939f0abd4ccff73672a29125`
+Une nouvelle image `v2` a été construite avec une configuration Nginx non-root et une mise à niveau des paquets Alpine. Elle a été testée localement en lecture seule, sans capacités Linux, et a répondu HTTP 200. Elle a été publiée sur Docker Hub et copiée dans l’ACR existant ; les deux références ont le même digest :
 
-Trivy relève **19 constats : 9 High, 7 Medium, 3 Low et aucun Critical**.
+`sha256:f2a3e11438c5f3fa58fa85181aa9ae8e30d08aff25be0e074315eeb762d557d9`
 
-Les constats concernent principalement BusyBox et ses sous-paquets (`busybox`, `busybox-binsh`, `ssl_client`), ainsi que `zlib`. Des correctifs sont indiqués pour plusieurs versions : BusyBox jusqu’à `1.37.0-r35` et zlib `1.4-r0`. Le constat BusyBox `CVE-2025-60876` n’indique pas de version corrigée dans ce rapport. Les mêmes CVE BusyBox apparaissent sur plusieurs sous-paquets, ce qui explique une partie du nombre total.
+Trivy a détecté **0 vulnérabilité OS** sur ce digest dans l’exécution GitHub Actions et lors du scan local. Aucun fichier de dépendances applicatives n’a été trouvé dans l’image finale par ce scan. La commande `npm ci` du stage de build a néanmoins signalé 22 résultats d’audit npm (1 Low, 7 Moderate, 12 High, 2 Critical) ; ils nécessitent un triage distinct et ne sont pas inclus dans le résultat Trivy de l’image finale.
 
-**Exécution GitHub Actions :** [scan d’image et de configuration de `aks-tools`](https://github.com/maha-ghariani/aks-tools/actions/runs/52161882694)
+Référence utilisée par le scan GitHub Actions : `mahaghariani/frontend@sha256:f2a3e11438c5f3fa58fa85181aa9ae8e30d08aff25be0e074315eeb762d557d9`. Le manifeste de déploiement préparé pointe vers la copie ACR de même digest.
 
 ### 3.3 Infrastructure de `azure-aks-project-pds`
 
@@ -64,9 +66,10 @@ L’étape de scan des secrets s’est exécutée dans les deux dépôts projet.
 ## 4. Décisions et état de remédiation
 
 - Aucune modification Terraform n’a été faite. Les constats AKS, dont AZU-0041, sont **reportés** conformément au périmètre retenu.
-- Le Deployment conserve l’image `v1` épinglée à son digest et le port 80.
-- Une image Nginx non-root `v2` n’a pas été construite ou publiée : le moteur Docker local rencontrait une erreur de snapshots. Aucun déploiement AKS n’a été effectué.
-- Les vulnérabilités de l’image `v1` sont maintenant détectées automatiquement ; elles ne sont pas encore corrigées. Les correctifs BusyBox/zlib nécessiteraient de reconstruire et publier une image, puis de rescanner et de mettre à jour le digest du Deployment après validation.
+- L’image `v2` est publiée sur Docker Hub et dans l’ACR Premium déjà existant, sans création ni modification de ressource Azure.
+- Le manifeste local utilise l’ACR et le digest validé ; le scan de configuration local rapporte zéro constat après les corrections. Les changements Kubernetes restent à pousser et à rescanner dans GitHub Actions.
+- Aucun déploiement AKS n’a été effectué ; le cluster utilise toujours l’ancienne configuration jusqu’à application explicite des manifests.
+- L’audit npm reste à examiner séparément.
 - Les workflows restent non bloquants pendant le triage de la baseline.
 
 ## 5. Conclusion et suites
@@ -75,7 +78,7 @@ Le projet automatise désormais les scans de configuration et de secrets des deu
 
 Suites recommandées :
 
-1. préparer, tester et publier une image frontend mise à jour afin de corriger les vulnérabilités disposant d’un correctif ;
-2. rescanner cette image et mettre à jour le digest du Deployment uniquement après validation ;
-3. conserver les constats d’infrastructure reportés comme risques connus, ou les réexaminer si le périmètre change ;
-4. envisager ultérieurement un scan des dépendances applicatives et des seuils bloquants après traitement des constats prioritaires.
+1. pousser les changements locaux de `aks-tools` afin que GitHub Actions confirme le scan des manifests finalisés ;
+2. examiner et traiter les résultats de l’audit npm du stage de build ;
+3. appliquer les manifests au cluster uniquement après validation et décision explicite de déployer ;
+4. conserver les constats d’infrastructure reportés comme risques connus, ou les réexaminer si le périmètre change.
