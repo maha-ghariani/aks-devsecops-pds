@@ -2,6 +2,12 @@ name: Security configuration scan
 
 on:
   workflow_call:
+    inputs:
+      image_ref:
+        description: Optional container image reference to scan for vulnerabilities
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -38,4 +44,17 @@ jobs:
           exit-code: "0"
           hide-progress: true
           skip-dirs: .terraform,.git
+          skip-setup-trivy: true
+
+      - name: Scan container image for vulnerabilities with Trivy
+        if: ${{ inputs.image_ref != '' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ inputs.image_ref }}
+          scanners: vuln
+          format: table
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+          hide-progress: true
           skip-setup-trivy: true
