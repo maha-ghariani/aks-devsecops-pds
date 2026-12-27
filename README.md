@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   infrastructure-scan:
-    uses: maha-ghariani/aks-devsecops-pds/.github/workflows/security-config-scan.yml@27f77e90aff1b49314f446a6df6a6dbbb39ed0f3
+    uses: maha-ghariani/aks-devsecops-pds/.github/workflows/security-config-scan.yml@1a08ec8035208b6aff1644dc84ccad5660d32991
 ```
 
 The workflow checks out and scans the repository that calls it. Add a caller workflow to each project repository to run the scan there. The reference is pinned to a commit SHA; update it in the callers when promoting a reviewed change to this reusable workflow.
