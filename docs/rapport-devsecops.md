@@ -26,11 +26,11 @@ Les scans sont **non bloquants** : ils affichent les constats sans faire échoue
 
 Le premier scan a relevé **15 constats** (3 High, 5 Medium, 7 Low). Après les durcissements compatibles du Deployment, le scan suivant en a relevé **8** (1 High, 4 Medium, 3 Low, aucun Critical).
 
-Le scan GitHub Actions du 27 décembre 2026 a relevé **4 constats** dans `app-deployment.yaml` : 3 Low (UID/GID inférieurs à 10000 et namespace `default`) et 1 Medium (registre Docker Hub non classé comme registre de confiance par la règle Trivy). Les autres fichiers de configuration scannés n’ont pas de constat.
+Le scan GitHub Actions du 27 décembre 2026 a d’abord relevé **4 constats** dans `app-deployment.yaml` : 3 Low (UID/GID inférieurs à 10000 et namespace `default`) et 1 Medium (registre Docker Hub non classé comme registre de confiance par la règle Trivy). Après correction, le scan suivant rapporte **0 misconfiguration** pour tous les fichiers analysés.
 
-Les corrections ont été préparées localement : UID/GID 10001, namespace `pds` pour le Deployment, le Service et la route HTTP, et référence à l’ACR existant. Le Gateway autorise les routes des namespaces. Le scan Trivy local du Deployment rapporte **0 misconfiguration** et `kubectl apply --dry-run=client` accepte les quatre ressources. Ces changements ne sont pas encore poussés au dépôt.
+Les corrections sont publiées : UID/GID 10001, namespace `pds` pour le Deployment, le Service et la route HTTP, et référence à l’ACR existant. Le Gateway autorise les routes des namespaces. Le scan Trivy local et le dernier scan GitHub Actions rapportent **0 misconfiguration**. `kubectl apply --dry-run=client` accepte les quatre ressources.
 
-**Exécution GitHub Actions :** [scan de configuration, secrets et image de `aks-tools`](https://github.com/maha-ghariani/aks-tools/actions/runs/52164806470)
+**Exécution GitHub Actions après correction :** [scan de configuration, secrets et image de `aks-tools`](https://github.com/maha-ghariani/aks-tools/actions/runs/52166933207)
 
 ### 3.2 Vulnérabilités de l’image frontend
 
@@ -40,7 +40,7 @@ Une nouvelle image `v2` a été construite avec une configuration Nginx non-root
 
 `sha256:f2a3e11438c5f3fa58fa85181aa9ae8e30d08aff25be0e074315eeb762d557d9`
 
-Trivy a détecté **0 vulnérabilité OS** sur ce digest dans l’exécution GitHub Actions et lors du scan local. Aucun fichier de dépendances applicatives n’a été trouvé dans l’image finale par ce scan. La commande `npm ci` du stage de build a néanmoins signalé 22 résultats d’audit npm (1 Low, 7 Moderate, 12 High, 2 Critical) ; ils nécessitent un triage distinct et ne sont pas inclus dans le résultat Trivy de l’image finale.
+Trivy a détecté **0 vulnérabilité OS** sur ce digest dans l’exécution GitHub Actions après correction et lors du scan local. Le workflow scanne la copie Docker Hub publique ; le manifeste Kubernetes utilise la copie ACR de même digest. Aucun fichier de dépendances applicatives n’a été trouvé dans l’image finale par ce scan. La commande `npm ci` du stage de build a néanmoins signalé 22 résultats d’audit npm (1 Low, 7 Moderate, 12 High, 2 Critical) ; ils nécessitent un triage distinct et ne sont pas inclus dans le résultat Trivy de l’image finale.
 
 Référence utilisée par le scan GitHub Actions : `mahaghariani/frontend@sha256:f2a3e11438c5f3fa58fa85181aa9ae8e30d08aff25be0e074315eeb762d557d9`. Le manifeste de déploiement préparé pointe vers la copie ACR de même digest.
 
@@ -67,18 +67,17 @@ L’étape de scan des secrets s’est exécutée dans les deux dépôts projet.
 
 - Aucune modification Terraform n’a été faite. Les constats AKS, dont AZU-0041, sont **reportés** conformément au périmètre retenu.
 - L’image `v2` est publiée sur Docker Hub et dans l’ACR Premium déjà existant, sans création ni modification de ressource Azure.
-- Le manifeste local utilise l’ACR et le digest validé ; le scan de configuration local rapporte zéro constat après les corrections. Les changements Kubernetes restent à pousser et à rescanner dans GitHub Actions.
+- Les manifests Kubernetes utilisant l’ACR et le digest validé ont été poussés ; le scan GitHub Actions final rapporte zéro misconfiguration et zéro vulnérabilité OS de l’image.
 - Aucun déploiement AKS n’a été effectué ; le cluster utilise toujours l’ancienne configuration jusqu’à application explicite des manifests.
 - L’audit npm reste à examiner séparément.
-- Les workflows restent non bloquants pendant le triage de la baseline.
+- Les workflows restent non bloquants : un futur constat ne fera pas échouer automatiquement le pipeline.
 
 ## 5. Conclusion et suites
 
-Le projet automatise désormais les scans de configuration et de secrets des deux dépôts projet et le scan des vulnérabilités de l’image frontend déployée. La détection et le triage sont en place ; plusieurs risques restent ouverts, et la phase ne doit pas être présentée comme une remédiation complète.
+Le scan de configuration `aks-tools` et le scan des vulnérabilités OS de l’image frontend sont propres après correction. La remédiation des dépendances npm et les constats Terraform AKS reportés restent des sujets distincts ; aucun déploiement AKS n’a été effectué.
 
 Suites recommandées :
 
-1. pousser les changements locaux de `aks-tools` afin que GitHub Actions confirme le scan des manifests finalisés ;
+1. décider si l’image `v2` doit maintenant être déployée sur AKS ; les manifests ont été validés mais pas appliqués ;
 2. examiner et traiter les résultats de l’audit npm du stage de build ;
-3. appliquer les manifests au cluster uniquement après validation et décision explicite de déployer ;
-4. conserver les constats d’infrastructure reportés comme risques connus, ou les réexaminer si le périmètre change.
+3. conserver les constats Terraform reportés comme risques connus, ou les réexaminer si le périmètre change.
